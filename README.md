@@ -41,9 +41,23 @@ versions above. None of the five is a framework dependency.
 
 ## Install
 
+The repository is public, but the package is **not on Packagist yet** — that
+publication is a human step, not something the module can do for you. Until it
+happens Composer has to be told where the package lives, so register the
+repository once in the project that also requires `ixaya/manager`:
+
 ```bash
-composer require ixaya/manager-module-saml
+composer config repositories.manager-module-saml vcs https://github.com/Ixaya/manager-module-saml
+composer require ixaya/manager-module-saml:dev-release/0.1.0
 ```
+
+`dev-release/0.1.0` is this module's released branch: the constraint pins the
+commit that branch points at, and Composer pulls `onelogin/php-saml` and its
+transitives from Packagist as usual. Once the package is published,
+`composer require ixaya/manager-module-saml:^0.1` works on its own and the
+`repositories` line can go. (Without either of the two, Composer answers
+*"Could not find a matching version of package ixaya/manager-module-saml"* —
+that is the missing registration, not a broken package.)
 
 **The module has to be where the loader looks.** In `ixaya/manager` 2.5.2 the
 loader resolves module classes from `application/modules/<module>` only, and
@@ -51,8 +65,13 @@ the module registry (`modules enable` / `modules verify`) is still a framework
 card, not a shipped command:
 
 ```bash
-cp -a vendor/ixaya/manager-module-saml application/modules/saml
+mkdir -p application/modules/saml
+tar -C vendor/ixaya/manager-module-saml --exclude=.git -cf - . | tar -xf - -C application/modules/saml
 ```
+
+Copied, not symlinked: the loader reads `application/modules`, and a VCS
+install keeps its `.git` inside `vendor/`, which has no business in the app's
+module tree.
 
 Once the framework card lands, this line becomes the `modules enable saml` the
 ticket expects. Nothing else changes.
@@ -129,7 +148,7 @@ repository. "Documented limit" means it does not work and the module says so.
 | SP-initiated login (HTTP-Redirect AuthnRequest, HTTP-POST Response) | ✔ verified |
 | IdP-initiated login (no `InResponseTo`) | ✔ verified |
 | `RelayState` round trip, both directions | ✔ verified; anything that is not a local path or an allow-listed host falls back to `SAML_DEFAULT_RELAY_STATE` (no open redirect) |
-| Signed Assertion / signed Response / both (configurable) | ✔ verified (assertion by default; unsigned and Response-only are refused) |
+| Signed Assertion / signed Response / both (configurable) | ✔ verified — `saml_signature_target`; each of the three is covered by an acceptance test and an off-target rejection |
 | XMLDSig verification, strict mode | ✔ always on, no switch |
 | `Conditions`/`NotBefore`/`NotOnOrAfter`, `Audience`, `Destination`, `InResponseTo` | ✔ verified, each with its own rejection |
 | Encrypted assertions (`WantAssertionsEncrypted`) | ✔ verified with AES-128-CBC + RSA-OAEP against SimpleSAMLphp |
@@ -181,8 +200,13 @@ the toolkit's validator rather than a mock:
 
 | Case | Expected |
 |---|---|
-| signed assertion for this SP | accepted |
-| Response signed but assertion not | `invalid_signature` |
+| signed assertion for this SP (`saml_signature_target = assertion`) | accepted |
+| Response signed but assertion not, with `assertion` required | `invalid_signature` |
+| Response signed, with `response` required | accepted |
+| assertion signed but Response not, with `response` required | `invalid_signature` |
+| both elements signed, with `both` required | accepted |
+| only the assertion signed, with `both` required | `invalid_signature` |
+| only the Response signed, with `both` required | `invalid_signature` |
 | tampered assertion | `invalid_signature` |
 | unsigned assertion | `invalid_signature` |
 | assertion signed by a foreign key | `invalid_signature` |

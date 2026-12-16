@@ -159,9 +159,18 @@ class Saml_response_factory
 			. '</samlp:Response>';
 	}
 
-	/** Signs the Assertion (default) or the whole Response, enveloped. */
+	/** Signs the Assertion (default), the whole Response, or both. */
 	protected function sign(DOMDocument $document, string $target): void
 	{
+		// Assertion first: the Response signature has to cover the document the
+		// IdP really sends, assertion signature included.
+		if ($target === 'both') {
+			$this->sign($document, 'assertion');
+			$this->sign($document, 'response');
+
+			return;
+		}
+
 		$namespace = $target === 'response'
 			? 'urn:oasis:names:tc:SAML:2.0:protocol'
 			: 'urn:oasis:names:tc:SAML:2.0:assertion';

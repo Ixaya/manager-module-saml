@@ -28,6 +28,56 @@ class SamlResponseLibTest extends SamlTestCase
 		$this->validate($this->factory->response(['sign' => 'response']));
 	}
 
+	public function test_a_signed_response_is_accepted_when_the_response_is_what_must_be_signed(): void
+	{
+		$this->configure(['saml_signature_target' => 'response']);
+
+		$result = $this->validate($this->factory->response(['sign' => 'response']));
+
+		$this->assertSame(Saml_response_factory::EMAIL, $result['name_id']);
+		$this->assertNotSame('', $result['assertion_id']);
+	}
+
+	public function test_an_assertion_signed_instead_of_the_response_is_refused_when_the_response_must_be_signed(): void
+	{
+		$this->configure(['saml_signature_target' => 'response']);
+
+		$this->expectException(Saml_exception::class);
+		$this->expectExceptionMessage('invalid_signature');
+
+		$this->validate($this->factory->response(['sign' => 'assertion']));
+	}
+
+	public function test_a_document_signed_in_both_places_is_accepted_when_both_are_required(): void
+	{
+		$this->configure(['saml_signature_target' => 'both']);
+
+		$result = $this->validate($this->factory->response(['sign' => 'both']));
+
+		$this->assertSame(Saml_response_factory::EMAIL, $result['name_id']);
+		$this->assertSame(['admins'], $result['attributes']['groups']);
+	}
+
+	public function test_a_response_with_only_the_assertion_signed_is_refused_when_both_are_required(): void
+	{
+		$this->configure(['saml_signature_target' => 'both']);
+
+		$this->expectException(Saml_exception::class);
+		$this->expectExceptionMessage('invalid_signature');
+
+		$this->validate($this->factory->response(['sign' => 'assertion']));
+	}
+
+	public function test_a_response_with_only_the_response_signed_is_refused_when_both_are_required(): void
+	{
+		$this->configure(['saml_signature_target' => 'both']);
+
+		$this->expectException(Saml_exception::class);
+		$this->expectExceptionMessage('invalid_signature');
+
+		$this->validate($this->factory->response(['sign' => 'response']));
+	}
+
 	public function test_a_tampered_assertion_is_refused_with_invalid_signature(): void
 	{
 		$this->expectException(Saml_exception::class);
