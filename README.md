@@ -59,6 +59,13 @@ transitives from Packagist as usual. Once the package is published,
 *"Could not find a matching version of package ixaya/manager-module-saml"* —
 that is the missing registration, not a broken package.)
 
+> **If Composer stops on `git@github.com: Permission denied (publickey)`**, that
+> is GitHub's anonymous API rate limit (60 requests/hour per IP), not your
+> credentials: Composer gives up on HTTPS and falls back to SSH. Either export
+> `GITHUB_TOKEN`, or run `composer config use-github-api false` once and repeat
+> the `require` — it then reads the repository with a plain `git clone` over
+> HTTPS and needs no API quota at all.
+
 **The module has to be where the loader looks.** In `ixaya/manager` 2.5.2 the
 loader resolves module classes from `application/modules/<module>` only, and
 the module registry (`modules enable` / `modules verify`) is still a framework
