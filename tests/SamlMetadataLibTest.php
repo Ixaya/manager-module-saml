@@ -13,8 +13,7 @@ class SamlMetadataLibTest extends SamlTestCase
 
 		$this->assertTrue($validation['valid'], 'metadata rejected: ' . implode('; ', $validation['errors']));
 
-		$reports = rtrim(get_instance()->config->item('base_url') === null ? '' : '', '/');
-		$target  = dirname(__DIR__, 2) . '/tests/reports/saml-sp-metadata.xml';
+		$target = dirname(__DIR__, 2) . '/tests/reports/saml-sp-metadata.xml';
 		if (is_dir(dirname($target))) {
 			file_put_contents($target, $metadata);
 		}

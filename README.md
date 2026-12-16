@@ -22,15 +22,22 @@ XMLDSig is the part of SAML that is easy to get catastrophically wrong
 (signature wrapping, reference confusion), so this module does not implement a
 validator. It uses the maintained toolkit and only decides *policy*.
 
-| Package | Version | License | Why |
-|---|---|---|---|
-| `onelogin/php-saml` | ^4.6 (installed: 4.6.0) | MIT | Response parsing, XMLDSig verification, metadata builder/validator, assertion decryption |
-| `robrichards/xmlseclibs` | ^4.0 (installed: 4.0.2) | BSD-3-Clause | The XML signature/canonicalisation engine php-saml drives |
-| `phpseclib/phpseclib` | ^3.0 (installed: 3.0.59) | MIT | RSA/OAEP key handling behind xmlseclibs |
-| `paragonie/random_compat`, `paragonie/constant_time_encoding` | ^9.99 / ^3.1 | MIT | transitive of phpseclib |
+| Package | Declared here | Installed | License | Why |
+|---|---|---|---|---|
+| `onelogin/php-saml` | ✔ `require: ^4.6` | 4.6.0 | MIT | Response parsing, XMLDSig verification, metadata builder/validator, assertion decryption |
+| `robrichards/xmlseclibs` | ✘ transitive | 4.0.2 | BSD-3-Clause | The XML signature/canonicalisation engine php-saml drives |
+| `phpseclib/phpseclib` | ✘ transitive | 3.0.59 | MIT | RSA/OAEP key handling behind xmlseclibs |
+| `paragonie/random_compat`, `paragonie/constant_time_encoding` | ✘ transitive | 9.99.100 / 3.1.5 | MIT | transitives of phpseclib |
 
-All four are declared in this module's `composer.json` (none in the framework's),
-and `composer install` proves the transitive tree — see "Verified" below.
+**One direct requirement, four packages in the tree.** `composer.json` declares
+exactly one dependency — `onelogin/php-saml ^4.6` — because that is the library
+this module actually calls. `robrichards/xmlseclibs`, `phpseclib/phpseclib` and
+the two `paragonie/*` packages are pulled in **by php-saml as transitives**:
+they execute the XMLDSig verification, but declaring them here would pin
+packages nobody calls directly and let the module drift from php-saml's own
+compatibility range. Their resolved versions are recorded in the consumer's
+`composer.lock`, and `composer show` on the installed tree lists them with the
+versions above. None of the five is a framework dependency.
 
 ## Install
 
@@ -103,6 +110,15 @@ a repo.
 | `SAML_RELAY_STATE_HOSTS` | absolute URLs the IdP may send back as RelayState (local paths always allowed) |
 | `SAML_REPLAY_GRACE` / `SAML_REPLAY_MAX_ROWS` | replay-store fallback window / hard row cap |
 
+> **Metadata freshness.** The published EntityDescriptor carries `validUntil` =
+> now + 48 h and `cacheDuration` = `PT604800S` (7 days): those are the toolkit's
+> defaults (`Metadata::TIME_VALID` / `TIME_CACHED`, which `Settings::getSPMetadata()`
+> applies) and this module exposes no knob for them. The route regenerates the
+> document on every request, so a fetch is always fresh — but an IdP that keeps
+> what it imported (Entra ID's manual metadata upload, ADFS) has to be refreshed,
+> or the metadata re-imported, before those 48 hours run out. Raising the window
+> means a configuration knob in a follow-up card, not editing the metadata by hand.
+
 ## Support matrix
 
 Verified = exercised end to end against a real IdP or covered by a test in this
@@ -122,6 +138,7 @@ repository. "Documented limit" means it does not work and the module says so.
 | Anti-replay of assertion IDs (bounded, expiring store) | ✔ verified |
 | Single logout (SLO) | ✘ **documented limit** — the metadata can publish `SAML_SP_SLS_URL` so an operator can point it somewhere, but no logout protocol is implemented; local logout stays the framework's |
 | Signing the SP metadata | ✘ documented limit (unsigned metadata, like most installations) |
+| Configuring the metadata `validUntil` / `cacheDuration` | ✘ documented limit — the toolkit's defaults (+48 h / 7 d) are published as-is; re-import before expiry |
 | HTTP-Artifact binding, IdP discovery, Attribute Query | ✘ documented limit |
 | Revoking a group locally when the IdP stops sending it | ✘ documented limit — groups are **added** on each login, never removed, so a local admin grant is never stripped by an IdP change |
 | Creating local groups named by the IdP | ✘ by design — an unknown group name is logged and skipped; the operator creates the group once |
