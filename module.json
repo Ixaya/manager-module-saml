@@ -1,0 +1,10 @@
+{
+	"name": "saml",
+	"contract": 1,
+	"version": "0.1.0",
+	"manager": "^2.5",
+	"title": "SAML 2.0 Service Provider",
+	"description": "Service Provider for corporate identity providers (Entra ID, ADFS, Okta, Shibboleth): signed Assertion or Response, SP- and IdP-initiated login, published SP metadata, encrypted assertions and replay protection.",
+	"license": "MIT",
+	"tables": ["saml_"]
+}

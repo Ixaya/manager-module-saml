@@ -1,0 +1,212 @@
+# ixaya/manager-module-saml
+
+SAML 2.0 **Service Provider** for [Manager](https://github.com/Ixaya/Manager).
+It lets a Manager installation accept logins from a corporate identity provider
+(Entra ID, ADFS, Okta, Shibboleth, Keycloak) instead of, or next to, the
+framework's user/password login.
+
+`type: ixaya-manager-module` · `contract: 1` · MIT
+
+## What it is, and what it is not
+
+| | |
+|---|---|
+| Service Provider (this module) | ✔ |
+| Identity Provider | ✘ — never |
+| SCIM / user provisioning API | ✘ — a card of its own |
+| 2FA / WebAuthn | ✘ — a card of its own |
+
+## Signatures are not written here
+
+XMLDSig is the part of SAML that is easy to get catastrophically wrong
+(signature wrapping, reference confusion), so this module does not implement a
+validator. It uses the maintained toolkit and only decides *policy*.
+
+| Package | Version | License | Why |
+|---|---|---|---|
+| `onelogin/php-saml` | ^4.6 (installed: 4.6.0) | MIT | Response parsing, XMLDSig verification, metadata builder/validator, assertion decryption |
+| `robrichards/xmlseclibs` | ^4.0 (installed: 4.0.2) | BSD-3-Clause | The XML signature/canonicalisation engine php-saml drives |
+| `phpseclib/phpseclib` | ^3.0 (installed: 3.0.59) | MIT | RSA/OAEP key handling behind xmlseclibs |
+| `paragonie/random_compat`, `paragonie/constant_time_encoding` | ^9.99 / ^3.1 | MIT | transitive of phpseclib |
+
+All four are declared in this module's `composer.json` (none in the framework's),
+and `composer install` proves the transitive tree — see "Verified" below.
+
+## Install
+
+```bash
+composer require ixaya/manager-module-saml
+```
+
+**The module has to be where the loader looks.** In `ixaya/manager` 2.5.2 the
+loader resolves module classes from `application/modules/<module>` only, and
+the module registry (`modules enable` / `modules verify`) is still a framework
+card, not a shipped command:
+
+```bash
+cp -a vendor/ixaya/manager-module-saml application/modules/saml
+```
+
+Once the framework card lands, this line becomes the `modules enable saml` the
+ticket expects. Nothing else changes.
+
+Then:
+
+```bash
+# 1. this installation's own identity (see "Configuration")
+export SAML_SP_BASE_URL="https://manager.example.com"
+export SAML_IDP_METADATA_URL="https://idp.example.com/FederationMetadata/2007-06/FederationMetadata.xml"
+
+# 2. the replay store
+bin/cli_run.sh manager/tools/migrate
+
+# 3. hand the IdP this installation's metadata
+curl -sS "$SAML_SP_BASE_URL/saml/auth/metadata"
+```
+
+Routes served by the module (module/controller/method, as HMVC resolves them):
+
+| Path | What |
+|---|---|
+| `/saml/auth/login` | starts an SP-initiated login (`?next=/path` is the RelayState) |
+| `/saml/auth/acs` | Assertion Consumer Service (the IdP posts here) |
+| `/saml/auth/metadata` | the SP EntityDescriptor the IdP administrator imports |
+
+## Configuration
+
+Every value comes from the environment (`mgr_env*`), with the module's
+`config/saml.php` as the documented fallback. Nothing needs to be written into
+a repo.
+
+| Variable | Meaning |
+|---|---|
+| `SAML_SP_BASE_URL` | absolute origin of this installation; the default source of the EntityID and ACS URLs |
+| `SAML_SP_ENTITY_ID` | EntityID published in the metadata (default: `<base>/saml/auth/metadata`) |
+| `SAML_SP_ACS_URL` | Assertion Consumer Service URL (default: `<base>/saml/auth/acs`) |
+| `SAML_SP_SLS_URL` | optional single-logout endpoint, published in the metadata only |
+| `SAML_SP_X509CERT` | this SP's certificate: PEM inline or a readable path (required for encrypted assertions) |
+| `SAML_SP_PRIVATE_KEY` | this SP's private key: PEM inline or a readable path |
+| `SAML_SIGN_AUTHN_REQUESTS` | sign the AuthnRequest (HTTP-Redirect); needs the private key |
+| `SAML_SIGNATURE_TARGET` | `assertion` (default), `response` or `both` |
+| `SAML_WANT_ASSERTIONS_ENCRYPTED` | require `EncryptedAssertion` and decrypt it with the SP key |
+| `SAML_REQUIRE_DESTINATION` | refuse a `Destination` that is not our ACS (default true) |
+| `SAML_RELAX_DESTINATION` | accept a `Destination` that differs only in scheme/port |
+| `SAML_IDP_METADATA_URL` | IdP metadata over HTTP (cached for `SAML_IDP_METADATA_CACHE_TTL`) |
+| `SAML_IDP_METADATA_FILE` | IdP metadata from a file |
+| `SAML_IDP_ENTITY_ID` | which entity to pick when the document is federation metadata |
+| `SAML_ATTR_EMAIL` / `_NAME` / `_GROUPS` | attribute names to try, in order (config arrays; Entra claim URIs included by default) |
+| `SAML_NAMEID_AS_EMAIL` | accept an `emailAddress` NameID when no mail attribute arrives (default true) |
+| `SAML_GROUP_DENYLIST` / `SAML_GROUP_MAP` | drop IdP groups / rename IdP group → local group |
+| `SAML_PROVISION_USERS` | create the local account on first login (default **off**) |
+| `SAML_DEFAULT_GROUP` | local group every provisioned user joins |
+| `SAML_DEFAULT_RELAY_STATE` | where a login lands when no usable RelayState arrived (default `/`) |
+| `SAML_RELAY_STATE_HOSTS` | absolute URLs the IdP may send back as RelayState (local paths always allowed) |
+| `SAML_REPLAY_GRACE` / `SAML_REPLAY_MAX_ROWS` | replay-store fallback window / hard row cap |
+
+## Support matrix
+
+Verified = exercised end to end against a real IdP or covered by a test in this
+repository. "Documented limit" means it does not work and the module says so.
+
+| Capability | State |
+|---|---|
+| SP-initiated login (HTTP-Redirect AuthnRequest, HTTP-POST Response) | ✔ verified |
+| IdP-initiated login (no `InResponseTo`) | ✔ verified |
+| `RelayState` round trip, both directions | ✔ verified; anything that is not a local path or an allow-listed host falls back to `SAML_DEFAULT_RELAY_STATE` (no open redirect) |
+| Signed Assertion / signed Response / both (configurable) | ✔ verified (assertion by default; unsigned and Response-only are refused) |
+| XMLDSig verification, strict mode | ✔ always on, no switch |
+| `Conditions`/`NotBefore`/`NotOnOrAfter`, `Audience`, `Destination`, `InResponseTo` | ✔ verified, each with its own rejection |
+| Encrypted assertions (`WantAssertionsEncrypted`) | ✔ verified with AES-128-CBC + RSA-OAEP against SimpleSAMLphp |
+| IdP metadata from URL / file / array, with cache | ✔ |
+| Attribute mapping (NameID, mail, display name, groups) | ✔ |
+| Anti-replay of assertion IDs (bounded, expiring store) | ✔ verified |
+| Single logout (SLO) | ✘ **documented limit** — the metadata can publish `SAML_SP_SLS_URL` so an operator can point it somewhere, but no logout protocol is implemented; local logout stays the framework's |
+| Signing the SP metadata | ✘ documented limit (unsigned metadata, like most installations) |
+| HTTP-Artifact binding, IdP discovery, Attribute Query | ✘ documented limit |
+| Revoking a group locally when the IdP stops sending it | ✘ documented limit — groups are **added** on each login, never removed, so a local admin grant is never stripped by an IdP change |
+| Creating local groups named by the IdP | ✘ by design — an unknown group name is logged and skipped; the operator creates the group once |
+
+## The identity contract
+
+Login produces the same four keys whoever authenticated the user, so the RBAC
+resolver sees one shape and this module never grows a permission system of its
+own:
+
+```php
+['external_id' => '…NameID…', 'email' => 'ana@example.test', 'name' => 'Ana Example', 'groups' => ['admins']]
+```
+
+`groups` are applied as the framework's own groups (`ion_auth`), which is what
+`can()`/`level()` read.
+
+> **Pending alignment.** The identity contract is defined once, in the OIDC
+> card (`t_faa9977e`). This module implements the four-key shape above; when
+> OIDC fixes the interface, this mapper adopts it verbatim instead of keeping a
+> second truth.
+
+## Tests
+
+The suite runs inside the consuming project, against its test database:
+
+```bash
+MGR_PROJECT_ROOT="$PWD" vendor/bin/phpunit -c vendor/ixaya/manager-module-saml/phpunit.xml
+```
+
+It builds real Responses with a throwaway key pair and a real XMLDSig signature
+(`tests/support/Saml_response_factory.php`), so the negative cases go through
+the toolkit's validator rather than a mock:
+
+| Case | Expected |
+|---|---|
+| signed assertion for this SP | accepted |
+| Response signed but assertion not | `invalid_signature` |
+| tampered assertion | `invalid_signature` |
+| unsigned assertion | `invalid_signature` |
+| assertion signed by a foreign key | `invalid_signature` |
+| `Audience` of another SP | `wrong_audience` |
+| `NotOnOrAfter` in the past | `assertion_expired` |
+| `InResponseTo` this session never issued | `wrong_in_response_to` |
+| `Destination` of another endpoint | `wrong_destination` |
+| IdP-initiated (no `InResponseTo`) | accepted |
+| failed `Status` | `status_not_success` |
+| unencrypted assertion while encryption is required | `decryption_failed` |
+| same assertion ID twice | `replayed_assertion` |
+| replay store cap and expiry pruning | rows dropped, newest kept |
+
+PHPStan (level 5) must be green:
+
+```bash
+vendor/bin/phpstan analyse -c vendor/ixaya/manager-module-saml/phpstan.neon --memory-limit=1G
+```
+
+## Verified end to end
+
+Real IdP: **SimpleSAMLphp 2.5** as IdP (`exampleauth` user `ana`, signs with its
+own key, optionally encrypts the assertion to this SP's certificate), Manager
+2.5.2 as SP over the built-in PHP server. Keycloak was not available in this
+environment (no Docker daemon, no JDK) and `samltest.id` is unreachable from it,
+so the reference IdP is SimpleSAMLphp — a production IdP, not a mock.
+
+```
+1. anonymous session                 → {"logged_in":false}
+2. GET /saml/auth/login?next=/saml-landing
+   → 307 to the IdP, RelayState=%2Fsaml-landing
+3. IdP login form (real credentials) → 200
+4. POST credentials                  → IdP builds a signed assertion
+5. POST /saml/auth/acs               → 303 to /saml-landing
+6. session afterwards                → {"logged_in":true,"user_id":12,
+                                        "email":"ana@example.test",
+                                        "groups":["members","admins"]}
+7. the same Response posted again    → 400 "The assertion answers a login
+                                        request this session never made."
+```
+
+The encrypted pass produces an `EncryptedAssertion`
+(`aes128-cbc` + `rsa-oaep-mgf1p`) and the same ACS accepts it. The
+IdP-initiated pass (unsolicited Response signed with the IdP's own key) is
+accepted and its replay is refused by the replay store. The published metadata
+validates against the OASIS `saml-schema-metadata-2.0.xsd`.
+
+## License
+
+MIT — see `LICENSE`.
