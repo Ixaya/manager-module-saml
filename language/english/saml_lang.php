@@ -16,4 +16,5 @@ $lang['saml_error_identity_mapping_failed'] = 'The identity provider authenticat
 $lang['saml_error_provisioning_disabled']  = 'There is no account for that e-mail in this installation and automatic account creation is disabled. Ask an administrator to create it.';
 $lang['saml_error_idp_metadata_unavailable'] = 'The identity provider metadata could not be loaded. Check the configured URL or file.';
 $lang['saml_error_configuration_incomplete'] = 'The SAML configuration of this installation is incomplete: an administrator must review it before anyone can sign in.';
+$lang['saml_error_user_inactive']       = 'The local account exists but is not active. An administrator must activate it before it can sign in through the identity provider.';
 $lang['saml_error_session_failed']         = 'The user was authenticated but the session could not be opened. Try again or contact an administrator.';

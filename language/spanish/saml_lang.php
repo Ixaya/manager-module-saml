@@ -16,4 +16,5 @@ $lang['saml_error_identity_mapping_failed'] = 'El proveedor de identidad autenti
 $lang['saml_error_provisioning_disabled']  = 'No existe una cuenta con ese correo en esta instalación y la creación automática de cuentas está desactivada. Pide a un administrador que la cree.';
 $lang['saml_error_idp_metadata_unavailable'] = 'No se pudieron cargar los metadatos del proveedor de identidad. Revisa la URL o el fichero configurados.';
 $lang['saml_error_configuration_incomplete'] = 'La configuración SAML de esta instalación está incompleta: un administrador debe revisarla antes de que nadie pueda entrar.';
+$lang['saml_error_user_inactive']       = 'La cuenta local existe pero no está activa. Un administrador debe activarla antes de que pueda entrar por el proveedor de identidad.';
 $lang['saml_error_session_failed']         = 'El usuario se autenticó pero no se pudo abrir la sesión. Inténtalo de nuevo o contacta con un administrador.';

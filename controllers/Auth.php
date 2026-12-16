@@ -73,10 +73,10 @@ class Auth extends APP_Site_Controller
 				$assertion['attributes']
 			);
 
-			$user = $this->saml_identity_lib->local_user($identity);
+			$resolved = $this->saml_identity_lib->resolve($identity);
 
-			if (!$this->saml_identity_lib->start_session($user)) {
-				throw new Saml_exception('session_failed', 'the framework refused to open a session for user ' . (int) $user->id);
+			if (!$this->saml_identity_lib->start_session($resolved['user'])) {
+				throw new Saml_exception('session_failed', 'the framework refused to open a session for user ' . (int) $resolved['user']->id);
 			}
 		} catch (Saml_exception $exception) {
 			$this->fail($exception);
@@ -84,7 +84,10 @@ class Auth extends APP_Site_Controller
 			return;
 		}
 
-		log_message('info', 'saml: login user_id=' . (int) $user->id . ' issuer=' . $assertion['issuer']);
+		log_message('info', 'saml: login user_id=' . (int) $resolved['user']->id
+			. ' issuer=' . $assertion['issuer']
+			. ' created=' . (int) $resolved['created']
+			. ' groups added=' . (int) $resolved['groups_added']);
 
 		redirect($this->saml_login_lib->relay_state($relay_state));
 	}

@@ -128,21 +128,27 @@ repository. "Documented limit" means it does not work and the module says so.
 
 ## The identity contract
 
-Login produces the same four keys whoever authenticated the user, so the RBAC
+Login produces the same result whoever authenticated the user, so the RBAC
 resolver sees one shape and this module never grows a permission system of its
-own:
+own. It adopts the interface the OIDC module (`t_faa9977e`) defines:
 
 ```php
-['external_id' => '…NameID…', 'email' => 'ana@example.test', 'name' => 'Ana Example', 'groups' => ['admins']]
+$resolved = $saml_identity_lib->resolve($identity);
+// ['user' => stdClass, 'linked' => bool, 'created' => bool, 'groups_added' => int]
 ```
 
-`groups` are applied as the framework's own groups (`ion_auth`), which is what
-`can()`/`level()` read.
+`$identity` is the SAML-side mapping — NameID, e-mail, display name and the
+matched attribute names — and `groups` are applied through Ion Auth
+(`sync_groups()`), which is what `can()`/`level()` read. An inactive local
+account is refused (`user_inactive`) instead of being logged in.
 
-> **Pending alignment.** The identity contract is defined once, in the OIDC
-> card (`t_faa9977e`). This module implements the four-key shape above; when
-> OIDC fixes the interface, this mapper adopts it verbatim instead of keeping a
-> second truth.
+> **Pending alignment, one known difference.** The contract is defined once, in
+> OIDC. `resolve()` already returns OIDC's exact four keys, and both modules
+> apply groups the same way. What this module does *not* carry yet is OIDC's
+> persistent `issuer`+`sub` link table: SAML matches the local account by
+> e-mail and keeps the NameID as `external_id` in the assertion record. If the
+> contract makes the link mandatory for both, that is a schema change to land
+> in a follow-up card, not a second truth invented here.
 
 ## Tests
 

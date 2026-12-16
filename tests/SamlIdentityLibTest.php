@@ -60,7 +60,7 @@ class SamlIdentityLibTest extends SamlTestCase
 		$this->expectException(Saml_exception::class);
 		$this->expectExceptionMessage('provisioning_disabled');
 
-		get_instance()->saml_identity_lib->local_user([
+		get_instance()->saml_identity_lib->resolve([
 			'external_id' => '_name-id-2',
 			'email'       => 'nobody.saml@example.test',
 			'name'        => 'Nobody',
@@ -78,15 +78,38 @@ class SamlIdentityLibTest extends SamlTestCase
 
 		$this->assertFalse($ci->ion_auth_model->in_group('admins', $user_id), 'the fixture starts outside the group');
 
-		$user = $ci->saml_identity_lib->local_user([
+		$resolved = $ci->saml_identity_lib->resolve([
 			'external_id' => '_name-id-3',
 			'email'       => self::USER_EMAIL,
 			'name'        => 'Pedro Saml',
 			'groups'      => ['admins'],
 		]);
 
-		$this->assertSame($user_id, (int) $user->id);
+		$this->assertSame(['user', 'linked', 'created', 'groups_added'], array_keys($resolved), 'the OIDC contract shape');
+		$this->assertSame($user_id, (int) $resolved['user']->id);
+		$this->assertTrue($resolved['linked']);
+		$this->assertFalse($resolved['created']);
+		$this->assertSame(1, $resolved['groups_added']);
 		$this->assertTrue($ci->ion_auth_model->in_group('admins', $user_id), 'the IdP group became a framework group');
+	}
+
+	public function test_an_inactive_account_is_refused(): void
+	{
+		$ci = get_instance();
+		$ci->load->model('ion_auth_model');
+
+		$user_id = $this->fixture_user();
+		$ci->ion_auth_model->deactivate($user_id);
+
+		$this->expectException(Saml_exception::class);
+		$this->expectExceptionMessage('user_inactive');
+
+		$ci->saml_identity_lib->resolve([
+			'external_id' => '_name-id-5',
+			'email'       => self::USER_EMAIL,
+			'name'        => 'Pedro Saml',
+			'groups'      => [],
+		]);
 	}
 
 	public function test_provisioning_creates_an_active_account_with_the_default_group(): void
@@ -102,12 +125,14 @@ class SamlIdentityLibTest extends SamlTestCase
 		$this->fixture_group('members');
 		$this->delete_user_if_exists($ci, self::USER_EMAIL);
 
-		$user = $ci->saml_identity_lib->local_user([
+		$user = $ci->saml_identity_lib->resolve([
 			'external_id' => '_name-id-4',
 			'email'       => self::USER_EMAIL,
 			'name'        => 'Pedro Saml',
 			'groups'      => ['admins'],
 		]);
+
+		$user = $user['user'];
 
 		$this->assertGreaterThan(0, (int) $user->id);
 		$this->assertSame(self::USER_EMAIL, $user->email);

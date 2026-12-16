@@ -65,19 +65,24 @@ class Saml_identity_lib
 	}
 
 	/**
-	 * The local account behind an identity: created on first login only when the
-	 * operator turned provisioning on.
+	 * Resolves an assertion onto a local user, the same contract the OIDC module
+	 * returns: the user, whether it was linked by e-mail, whether it was created,
+	 * and how many memberships the provider's groups added.
 	 *
 	 * @param array{external_id: string, email: string, name: string, groups: list<string>} $identity
 	 *
+	 * @return array{user: object, linked: bool, created: bool, groups_added: int}
 	 * @throws Saml_exception When the account does not exist and creating it is off (`provisioning_disabled`)
 	 * @throws Saml_exception When the account cannot be created or read (`identity_mapping_failed`)
+	 * @throws Saml_exception When the account exists but is not active (`user_inactive`)
 	 */
-	public function local_user(array $identity, bool $provision = true): object
+	public function resolve(array $identity, bool $provision = true): array
 	{
-		$user = $this->CI->ion_auth_model->where('email', $identity['email'])->users()->row();
+		$user   = $this->CI->ion_auth_model->where('email', $identity['email'])->users()->row();
+		$linked = isset($user->id);
+		$created = false;
 
-		if (!isset($user->id)) {
+		if (!$linked) {
 			if (!$this->provisioning_enabled() || !$provision) {
 				throw new Saml_exception(
 					'provisioning_disabled',
@@ -85,12 +90,20 @@ class Saml_identity_lib
 				);
 			}
 
-			$user = $this->provision($identity);
+			$user    = $this->provision($identity);
+			$created = true;
 		}
 
-		$this->sync_groups((int) $user->id, $identity['groups']);
+		if ((int) $user->active !== 1) {
+			throw new Saml_exception('user_inactive', 'the local account for ' . $identity['email'] . ' is not active');
+		}
 
-		return $user;
+		return [
+			'user'         => $user,
+			'linked'       => $linked,
+			'created'      => $created,
+			'groups_added' => $this->sync_groups((int) $user->id, $identity['groups']),
+		];
 	}
 
 	/** Opens the framework session for an account, the same way a password login does. */
@@ -231,12 +244,23 @@ class Saml_identity_lib
 		return $user;
 	}
 
-	/** @param list<string> $groups */
-	protected function sync_groups(int $user_id, array $groups): void
+	/**
+	 * Applies group names as Ion Auth memberships, the same step the OIDC module
+	 * performs with its claim. A group the project does not define is not an
+	 * error: it is logged and skipped.
+	 *
+	 * @param list<string> $groups Local group names, already mapped
+	 * @return int How many memberships were added
+	 */
+	public function sync_groups(int $user_id, array $groups): int
 	{
+		$added = 0;
+
 		foreach ($groups as $group) {
-			$this->CI->ion_auth->add_to_group_by_name($group, $user_id);
+			$added += $this->CI->ion_auth->add_to_group_by_name($group, $user_id) > 0 ? 1 : 0;
 		}
+
+		return $added;
 	}
 
 	protected function config(string $key, mixed $default = null): mixed
